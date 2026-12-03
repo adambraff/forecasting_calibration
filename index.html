@@ -135,6 +135,8 @@ const INFO={
  reg:'Each bar is the estimated change in Brier vs field linked to that factor, holding the others constant (least-squares regression, errors clustered by player). Green lowers Brier (good), red raises it. Faded bars are not statistically significant (p above 0.10). These are associations, not proof of cause.',
  subj:'Prop categories come from each tracker\'s "Props by expertise" tab for 2020–26; 2016–19 were labeled to the same scheme. A prop can sit in more than one category.',
  field:'The field is every timely entry that year.',
+ hits:'Your calls that beat the crowd forecast by the most: ranked by how much lower your squared error was than the crowd\'s on that prop. Ties go to the call farthest from the crowd.',
+ misses:'Your costliest forecasts, ranked by squared error. Ties go to the call farthest from the crowd.',
 };
 const COLS=['var(--acc)','var(--c2)','var(--c3)','var(--c4)'];
 let D,P={},PL=[],FIELD={},YRS=[],ALL=[],cmpName=null,RATED=[];
@@ -332,9 +334,11 @@ function playerStats(p){
   const S={};for(const e of T){const Y=D.years[e.y];e.pr.forEach((v,i)=>{for(const c of Y.c[i]){(S[c]=S[c]||{n:0,d:0}).n++;S[c].d+=(v-Y.o[i])**2-Y.fb[i]}})}
   const subj=Object.entries(S).filter(([,v])=>v.n>=3).map(([k,v])=>({k,l:CATS[k],n:v.n,d:v.d/v.n})).sort((a,b)=>a.d-b.d);
   // misses
-  const miss=T.flatMap(e=>e.pr.map((v,i)=>({y:e.y,i,v,o:D.years[e.y].o[i],c:D.years[e.y].cr[i],t:D.years[e.y].p[i],se:(v-D.years[e.y].o[i])**2}))).sort((a,b)=>b.se-a.se).slice(0,5);
+  const allF=T.flatMap(e=>e.pr.map((v,i)=>{const Y=D.years[e.y],o=Y.o[i],c=Y.cr[i];return{y:e.y,i,v,o,c,t:Y.p[i],se:(v-o)**2,gain:(c-o)**2-(v-o)**2,gap:Math.abs(v-c)}}));
+  const miss=[...allF].sort((a,b)=>b.se-a.se||b.gap-a.gap).slice(0,5);
+  const hits=allF.filter(f=>f.gain>0).sort((a,b)=>b.gain-a.gain||b.gap-a.gap).slice(0,5);
   const ext=T.reduce((s,e)=>s+e.ext,0)/T.length;
-  return{T,ag:nAll?nAg/nAll:0,nAg,agY:nAg?bY/nAg:0,agC:nAg?bC/nAg:0,best,subj,miss,ext};
+  return{T,ag:nAll?nAg/nAll:0,nAg,agY:nAg?bY/nAg:0,agC:nAg?bC/nAg:0,best,subj,miss,hits,ext};
 }
 let FIELDX=null,FIELDAG=null;
 function fieldNorms(){if(FIELDX!=null)return;const T=ALL.filter(e=>e.timely);FIELDX=T.reduce((s,e)=>s+e.ext,0)/T.length;
@@ -389,13 +393,17 @@ function improveHTML(p){
       <div class="kv"><div class="fig"><b>${pct(st.ag)}</b><span>of props where you took the other side of 50 from the crowd (field: ${pct(FIELDAG)})</span></div>
       ${st.nAg?`<div class="fig"><b class="${st.agY<st.agC?'pos':'neg'}">${st.agY.toFixed(3)}</b><span>your Brier on those ${st.nAg} props (crowd: ${st.agC.toFixed(3)})</span></div>`:''}</div>
       <p class="note">${st.nAg?(st.agY<st.agC?'Your contrarian calls have paid off on balance.':'On balance your contrarian calls have cost you points against simply following the crowd.'):'You never went against the crowd.'} You can't see the crowd before you submit, so treat prediction markets and news coverage as a stand-in.</p></div>
-    <div class="panel"><h3>Strengths by subject${ib(INFO.subj)}</h3>
+    <div class="panel"><h3>Biggest hits${ib(INFO.hits)}</h3>
+      <div class="scroll"><table class="miss"><thead><tr><th>Year</th><th>Prop</th><th class="n">You</th><th class="n">Crowd${ib(INFO.crowd)}</th><th class="n">Result</th></tr></thead><tbody>
+      ${st.hits.map(m=>`<tr><td>${m.y}</td><td>${esc(m.t)}</td><td class="n">${pct(m.v)}</td><td class="n">${pct(m.c)}</td><td class="n">${m.o?'Yes':'No'}</td></tr>`).join('')}</tbody></table></div>${st.hits.length?'':'<p class="note">You never beat the crowd on a single prop.</p>'}</div>
+    <div class="panel"><h3>Biggest misses${ib(INFO.misses)}</h3>
+      <div class="scroll"><table class="miss"><thead><tr><th>Year</th><th>Prop</th><th class="n">You</th><th class="n">Crowd${ib(INFO.crowd)}</th><th class="n">Result</th></tr></thead><tbody>
+      ${st.miss.map(m=>`<tr><td>${m.y}</td><td>${esc(m.t)}</td><td class="n">${pct(m.v)}</td><td class="n">${pct(m.c)}</td><td class="n">${m.o?'Yes':'No'}</td></tr>`).join('')}</tbody></table></div></div>
+
+    <div class="panel wide"><h3>Strengths by subject${ib(INFO.subj)}</h3>
       <div class="bars"><span class="hd">Category</span><span class="hd">vs field${ib(INFO.vs)}</span><span class="hd you">Props</span>
       ${st.subj.map(s=>`<span>${esc(s.l)}</span><div class="bt" data-t="${esc(s.l)}: ${f3(s.d)} vs field over ${s.n} props"><i style="${s.d<0?'right:50%':'left:50%'};width:${Math.abs(s.d)/sm*50}%;background:${s.d<0?'var(--good)':'var(--bad)'}"></i></div><span class="you">${s.n}</span>`).join('')}</div>
       <p class="note">Green means you beat the field's average Brier on those props.</p></div>
-    <div class="panel"><h3>Biggest misses</h3>
-      <div class="scroll"><table class="miss"><thead><tr><th>Year</th><th>Prop</th><th class="n">You</th><th class="n">Crowd${ib(INFO.crowd)}</th><th class="n">Result</th></tr></thead><tbody>
-      ${st.miss.map(m=>`<tr><td>${m.y}</td><td>${esc(m.t)}</td><td class="n">${pct(m.v)}</td><td class="n">${pct(m.c)}</td><td class="n">${m.o?'Yes':'No'}</td></tr>`).join('')}</tbody></table></div></div>
     <div class="panel wide"><h3>What the winners did${ib(INFO.reg)}</h3>
       <p class="muted" style="margin:0 0 10px">What predicts a better Brier vs field, from regressions on timely entries since 2019 (up to ${Math.max(...D.reg.map(r=>r.n))} per model), and what you did${Y._yr?` (survey answers from ${Y._yr})`:''}.</p>
       <div class="bars"><span class="hd">Factor</span><span class="hd">Effect on Brier (green = better)</span><span class="hd you">You</span>
